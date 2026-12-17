@@ -17,3 +17,8 @@ Cargo.lock
 *.pdb
 *.so
 *.dylib
+
+# Local credentials and trusted device data
+config.json
+trusted-device.txt
+*.pid

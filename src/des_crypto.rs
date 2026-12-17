@@ -1,10 +1,10 @@
-/// 自定义DES加密实现
-/// 完全兼容大连理工大学SSO登录页面使用的JavaScript des.js
-/// 
-/// 关键特性：
-/// 1. 每个字符用16位表示（Unicode码点）
-/// 2. 每4个字符组成一个64位块
-/// 3. 三重加密是 E-E-E 模式（三次加密，不是标准的E-D-E）
+//! 自定义DES加密实现
+//! 完全兼容大连理工大学SSO登录页面使用的JavaScript des.js
+//!
+//! 关键特性：
+//! 1. 按 JavaScript UTF-16 码元处理
+//! 2. 每4个字符组成一个64位块
+//! 3. 三重加密是 E-E-E 模式（三次加密，不是标准的E-D-E）
 
 // S-盒
 static S1: [[u8; 16]; 4] = [
@@ -65,47 +65,22 @@ static S8: [[u8; 16]; 4] = [
 
 /// 将字符串（长度 <= 4）转换为64位数组
 /// 每个字符占16位
-fn str_to_bt(s: &str) -> [u8; 64] {
-    let chars: Vec<u16> = s.chars().map(|c| c as u16).collect();
-    let mut bt = [0u8; 64];
-
-    for (i, &code) in chars.iter().take(4).enumerate() {
+fn str_to_bt(chars: &[u16]) -> [u8; 64] {
+    let mut bits = [0; 64];
+    for (i, &unit) in chars.iter().enumerate() {
         for j in 0..16 {
-            let pow = 1u16 << (15 - j);
-            bt[16 * i + j] = ((code / pow) % 2) as u8;
+            bits[16 * i + j] = ((unit >> (15 - j)) & 1) as u8;
         }
     }
-
-    // 如果字符数不足4，用0填充剩余位
-    for p in chars.len()..4 {
-        for q in 0..16 {
-            bt[16 * p + q] = 0;
-        }
-    }
-
-    bt
+    bits
 }
 
-/// 将密钥字符串转换为密钥字节数组列表
 fn get_key_bytes(key: &str) -> Vec<[u8; 64]> {
-    let chars: Vec<char> = key.chars().collect();
-    let len = chars.len();
-    let iterator = len / 4;
-    let remainder = len % 4;
-
-    let mut key_bytes = Vec::new();
-
-    for i in 0..iterator {
-        let substr: String = chars[i * 4..i * 4 + 4].iter().collect();
-        key_bytes.push(str_to_bt(&substr));
-    }
-
-    if remainder > 0 {
-        let substr: String = chars[iterator * 4..len].iter().collect();
-        key_bytes.push(str_to_bt(&substr));
-    }
-
-    key_bytes
+    key.encode_utf16()
+        .collect::<Vec<_>>()
+        .chunks(4)
+        .map(str_to_bt)
+        .collect()
 }
 
 /// 初始置换
@@ -115,11 +90,9 @@ fn init_permute(original_data: &[u8; 64]) -> [u8; 64] {
     let mut n = 0;
 
     for i in 0..4 {
-        let mut k = 0;
-        for j in (0..8).rev() {
+        for (k, j) in (0..8).rev().enumerate() {
             ip_byte[i * 8 + k] = original_data[j * 8 + m];
             ip_byte[i * 8 + k + 32] = original_data[j * 8 + n];
-            k += 1;
         }
         m += 2;
         n += 2;
@@ -262,27 +235,23 @@ fn enc(data_byte: &[u8; 64], key_byte: &[u8; 64]) -> [u8; 64] {
     let mut ip_left = [0u8; 32];
     let mut ip_right = [0u8; 32];
 
-    for k in 0..32 {
-        ip_left[k] = ip_byte[k];
-        ip_right[k] = ip_byte[32 + k];
-    }
+    ip_left.copy_from_slice(&ip_byte[..32]);
+    ip_right.copy_from_slice(&ip_byte[32..]);
 
-    for i in 0..16 {
+    for key in &keys {
         let temp_left = ip_left;
         ip_left = ip_right;
 
         let expanded = expand_permute(&ip_right);
-        let xored = xor(&expanded, &keys[i]);
+        let xored = xor(&expanded, key);
         let s_boxed = s_box_permute(&xored);
         let p_permuted = p_permute(&s_boxed);
         ip_right = xor(&p_permuted, &temp_left);
     }
 
     let mut final_data = [0u8; 64];
-    for i in 0..32 {
-        final_data[i] = ip_right[i];
-        final_data[32 + i] = ip_left[i];
-    }
+    final_data[..32].copy_from_slice(&ip_right);
+    final_data[32..].copy_from_slice(&ip_left);
 
     finally_permute(&final_data)
 }
@@ -303,19 +272,13 @@ fn bt64_to_hex(byte_data: &[u8; 64]) -> String {
 /// 使用DES加密（支持Triple DES）
 /// 参数: data (明文字符串), first_key, second_key, third_key
 /// 返回值: 十六进制加密字符串（大写）
-/// 
+///
 /// 注意：这是大连理工大学SSO登录使用的非标准DES实现
 /// - 每个字符用16位表示
 /// - 每4个字符组成一个64位块
 /// - 三重加密使用E-E-E模式（三次加密）
 pub fn str_enc(data: &str, first_key: &str, second_key: &str, third_key: &str) -> String {
-    let chars: Vec<char> = data.chars().collect();
-    let len = chars.len();
-
-    if len == 0 {
-        return String::new();
-    }
-
+    let units = data.encode_utf16().collect::<Vec<_>>();
     let first_key_bt = if !first_key.is_empty() {
         Some(get_key_bytes(first_key))
     } else {
@@ -334,33 +297,15 @@ pub fn str_enc(data: &str, first_key: &str, second_key: &str, third_key: &str) -
 
     let mut enc_data = String::new();
 
-    let iterator = len / 4;
-    let remainder = len % 4;
-
-    for i in 0..iterator {
-        let temp_data: String = chars[i * 4..i * 4 + 4].iter().collect();
-        let temp_byte = str_to_bt(&temp_data);
-        let enc_byte = encrypt_block(
-            &temp_byte,
+    for chunk in units.chunks(4) {
+        let block = encrypt_block(
+            &str_to_bt(chunk),
             &first_key_bt,
             &second_key_bt,
             &third_key_bt,
         );
-        enc_data.push_str(&bt64_to_hex(&enc_byte));
+        enc_data.push_str(&bt64_to_hex(&block));
     }
-
-    if remainder > 0 {
-        let remainder_data: String = chars[iterator * 4..len].iter().collect();
-        let temp_byte = str_to_bt(&remainder_data);
-        let enc_byte = encrypt_block(
-            &temp_byte,
-            &first_key_bt,
-            &second_key_bt,
-            &third_key_bt,
-        );
-        enc_data.push_str(&bt64_to_hex(&enc_byte));
-    }
-
     enc_data
 }
 
@@ -445,6 +390,13 @@ mod tests {
     }
 
     #[test]
+    fn handles_surrogate_pair_across_blocks() {
+        assert_eq!(
+            str_enc("abc😀", "", "", ""),
+            "006100620063D83DDE00000000000000"
+        );
+    }
+    #[test]
     fn test_str_enc_no_key() {
         // 测试无密钥
         let result = str_enc("test", "", "", "");
@@ -455,7 +407,7 @@ mod tests {
     #[test]
     fn test_str_to_bt() {
         // 测试字符到位数组的转换
-        let bt = str_to_bt("A");
+        let bt = str_to_bt(&[65]);
         // 'A' 的 Unicode 码点是 65 (0x0041)
         // 16位表示: 0000000001000001
         assert_eq!(bt[0..16], [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1]);

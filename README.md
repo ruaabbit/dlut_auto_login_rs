@@ -6,6 +6,7 @@
 
 - 完全模拟官网des.js加密
 - 自动检测网络状态
+- 支持图形验证码、短信二次认证和信任设备
 - 适用于嵌入式系统（如 OpenWrt）的轻量级 CLI
 - 同步 HTTP 请求（最小化二进制体积）
 - 自动重试机制，适合无人值守运行
@@ -32,7 +33,15 @@ strip target/release/dlut_auto_login_rs
 ./dlut_auto_login_rs --info
 ```
 
-### 强制登录（跳过在线状态检查）：
+### 二次认证和信任设备
+
+```bash
+./dlut_auto_login_rs -u <username> --verify --device-file trusted-device.txt
+```
+
+按提示输入密码。如需二次认证，先输入图形验证码，再输入手机收到的 6 位短信验证码。后续登录时使用同一个 `--device-file` 文件即可复用设备信任。
+
+### 强制登录（注销本机连接后重新登录）：
 
 ```bash
 ./dlut_auto_login_rs -u <username> -p <password> --force
@@ -63,8 +72,12 @@ strip target/release/dlut_auto_login_rs
 - `-i, --ip <IP>`: IPV4 地址（可选，未提供时将自动检测）
 - `--pid <PATH>`: PID 文件路径（用于确保单实例运行）
 - `--info`: 获取 drcom 信息并退出
-- `--force`: 登录前跳过状态检查
+- `--verify`: 验证登录并查询本机上线时间，保留当前连接
+- `--force`: 已在线时先注销本机连接，再重新登录并核对上线时间
 - `--daemon`: 守护进程模式（定期检查状态并在掉线时登录）
+- `--interval <SECONDS>`: 守护进程检查间隔（默认 60 秒，最短 10 秒）
+- `--device-file <PATH>`: 保存和读取设备信任信息
+- `--config <PATH>`: 使用 JSON 配置文件代替 `-u` 和 `-p`，格式为 `{"user":"学号","password":"密码"}`
 
 ## 进程管理
 
@@ -186,21 +199,29 @@ launchctl load ~/Library/LaunchAgents/com.user.dlut_login.plist
 - `src/des_crypto.rs` - 3DES 加密/解密实现
 - `src/drcom.rs` - DrCOM 协议处理（网络状态检查）
 - `src/login.rs` - 登录逻辑和表单处理
+- `src/verify.rs` - 图形验证码和短信验证
+- `src/device.rs` - 设备信任信息管理
+- `src/dashboard.rs` - 查询在线设备和注销本机连接
 
 ## 依赖项
 
-- `ureq` - 极简同步 HTTP 客户端（支持 JSON 和 Cookies）
+- `ureq` - 极简同步 HTTP 客户端（支持 JSON）
 - `cookie_store` - Cookie 存储和管理
 - `scraper` - HTML 解析和 CSS 选择器
 - `serde` - 序列化框架
 - `serde_json` - JSON 解析
 - `argh` - 极简命令行参数解析
 - `ctrlc` - Ctrl-C 信号处理
+- `image` - 图形验证码解码
+- `rpassword` - 隐藏密码和短信验证码输入
+- `url` - URL 解析
+- `tempfile` - 安全写入设备信任文件
 
 ## 注意事项
 
 - 本工具针对嵌入式系统（如 OpenWrt）进行了优化
-- 移除了交互模式，以便于作为守护进程/脚本使用
+- 守护进程遇到二次认证时会暂停登录。请在终端使用相同的账号和设备信任文件执行 `--verify`，恢复在线后守护进程会继续巡检。
+- 建议使用 `--config` 避免密码出现在命令行中。Unix 系统下请将配置文件和设备信任文件的权限设为 `600`。
 - 工具在尝试登录前会检查是否已经在线
 - 在守护进程模式下，工具会定期检查网络状态，如果掉线则自动执行登录。
 
