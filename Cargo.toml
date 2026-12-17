@@ -4,13 +4,17 @@ version = "0.2.0"
 edition = "2021"
 
 [dependencies]
-ureq = { version = "2.9", features = ["json", "cookies"] }
-cookie_store = "0.21"
+ureq = { version = "2.9", features = ["json"] }
+cookie_store = { version = "0.21", features = ["preserve_order"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 scraper = "0.19"
 argh = "0.1"
 ctrlc = "3.4"
+url = "2"
+rpassword = "7"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
+tempfile = "3"
 
 [profile.release]
 opt-level = "z"          # 优化体积（比 "s" 更激进）
